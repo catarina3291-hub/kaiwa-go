@@ -13,7 +13,7 @@ const clean = t => String(t || '').replace(/[（(][^）)]*[）)]/g, '').replace(
 /* chữ trong kho học liệu → chữ để đọc: bỏ ngoặc, dấu ～, ký hiệu mẫu câu */
 const tidy = t => String(t || '').split('\n').map(x => x.replace(/[（(\[［][^）)\]］]*[）)\]］]/g, '').replace(/[～〜~]/g, '').replace(/\s*[／/・＋+｜|→]\s*/g, '、').replace(/[「」『』]/g, ' ').replace(/[A-Za-z]{1,2}(?=、|$)/g, '').replace(/^[、\s]+|[、\s]+$/g, '').replace(/、{2,}/g, '、').replace(/\s+/g, ' ')).filter(Boolean).join('。');
 /* mỗi gói 100 câu được tải một lần rồi cắt ra câu cần nghe */
-const packs = new Map(), pack = p => { if (!packs.has(p)) { const j = fetch('say/p' + String(p).padStart(3, '0') + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }); j.catch(() => packs.delete(p)); packs.set(p, j); if (packs.size > 24) packs.delete(packs.keys().next().value); } return packs.get(p); };
+const packs = new Map(), pack = p => { if (!packs.has(p)) { const j = fetch('say/p' + String(p).padStart(3, '0') + '.mp3?n=' + (window.KAIWA_PACKS?.[p]?.length || 0)).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }); j.catch(() => packs.delete(p)); packs.set(p, j); if (packs.size > 24) packs.delete(packs.keys().next().value); } return packs.get(p); };
 const again = async f => { try { return await f(); } catch { await new Promise(r => setTimeout(r, 350)); return f(); } };
 const cut = async n => { const p = Math.floor(n / 100), L = window.KAIWA_PACKS[p], i = n % 100, b = await again(() => pack(p)); let o = 0; for (let k = 0; k < i; k++) o += L[k]; if (!L[i] || o + L[i] > b.byteLength) throw 0; return { bytes: b.slice(o, o + L[i]), type: 'audio/mpeg' }; };
 /* tệp nghe riêng (audio/q*.wav): tải cả tệp rồi mới phát, vì Safari từ chối phát thẳng từ mạng khi máy chủ không gửi từng khúc */
