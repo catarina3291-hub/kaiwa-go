@@ -2,7 +2,7 @@
    Gió, chim, dế, tiếng bước chân, xe, tàu, tín hiệu qua đường, nhạc nền kiểu Nhật nhẹ nhàng. */
 (() => {
 const K3 = window.K3 = window.K3 || {}, get = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-const MODES = ['all', 'fx', 'off']; let mode = get('kaiwa-sound', 'all'), ctx = null, out, amb, music, fx, noise, wind, car, carF, rail, tod = 'day', active = true, talking = false, t0 = 0, nextNote = 0, bar = 0, nextLife = 0, nextKakko = 0, nextRail = 0; if (!MODES.includes(mode)) mode = 'all';
+const MODES = ['all', 'fx', 'off']; let mode = get('kaiwa-sound', 'all'), ctx = null, out, amb, music, fx, noise, wind, car, carF, rail, tod = 'day', active = true, talking = false, t0 = 0, nextNote = 0, bar = 0, nextLife = 0, nextKakko = 0, nextRail = 0, tp = 0; if (!MODES.includes(mode)) mode = 'all';
 const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, now = () => ctx.currentTime, to = (p, v, s = .3) => p.setTargetAtTime(v, now(), s);
 function make() {
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return false; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
@@ -37,8 +37,9 @@ const S = K3.sound = {
   wings() { if (ok()) for (let i = 0; i < 7; i++) puff(1300, now() + i * .07, .06, .1, .7); },
   /* mỗi khung hình: khoảng cách tới xe gần nhất, tàu, vạch qua đường */
   tick(o) { if (!ok()) { nextNote = 0; return; } const t = now(); if (t - t0 > .12) { t0 = t; const c = Math.max(0, 1 - o.car / 17); to(car.gain, c * c * (.25 + Math.min(1, o.carV / 6) * .75) * .17, .15); to(carF.frequency, 170 + o.carV * 42, .2); const r = o.train < 110 ? (1 - o.train / 110) * .2 : 0; to(rail.gain, r, .3); if (r > .02 && t > nextRail) { nextRail = t + .62; for (const d of [0, .13]) { puff(240, t + d, .1, r * .9, 1.4); } } }
+    if (t - tp > .2) { tp = t; const p = o.place, w = Math.max(0, Math.sin(t * .82)) ** 2; to(wind.gain, p === 'room' ? .015 : p === 'train' ? .05 : p === 'sea' ? .1 + w * .42 : p === 'snow' ? .2 + Math.sin(t * .3) * .08 : p === 'busy' ? .24 + Math.sin(t * 1.7) * .05 : .16, .5); if (p === 'busy') { to(car.gain, .045 + Math.sin(t * .9) * .015, .4); to(carF.frequency, 520, .5); } if (p === 'train') { to(rail.gain, .1, .5); if (t > nextRail) { nextRail = t + 1.35; for (const d of [0, .12]) puff(210, t + d, .09, .07, 1.3); } } }
     if (mode === 'all') { if (nextNote < t) nextNote = t + .1; compose(); }
-    if (t > nextLife) { tod === 'night' ? cricket() : tod === 'dusk' && Math.random() < .6 ? higurashi() : bird(); nextLife = t + (tod === 'night' ? .75 + Math.random() * .8 : 1.6 + Math.random() * 4.5); }
+    if (t > nextLife && !['room', 'train', 'snow', 'busy'].includes(o.place)) { tod === 'night' ? cricket() : tod === 'dusk' && Math.random() < .6 ? higurashi() : bird(); nextLife = t + (tod === 'night' ? .75 + Math.random() * .8 : 1.6 + Math.random() * 4.5); }
     if (o.walk && o.cross < 16 && t > nextKakko) { nextKakko = t + 1.25; const v = .075 * (1 - o.cross / 16); tone(988, t, .16, v); tone(784, t + .22, .24, v); } }
 };
 })();

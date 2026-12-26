@@ -65,12 +65,12 @@ function glassTexture() {
 }
 K3.softTexture = () => { if (K3._soft) return K3._soft; const c = canvas(128, 128), g = c.getContext('2d'), q = g.createRadialGradient(64, 64, 0, 64, 64, 63); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(.35, 'rgba(255,255,255,.55)'); q.addColorStop(.7, 'rgba(255,255,255,.16)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128); return K3._soft = new T.CanvasTexture(c); };
 /* vật đứng chắn giữa camera và người chơi sẽ tan thành chấm li ti, không che màn hình nữa */
-K3.eye = { me: { value: new T.Vector3(0, 1, 0) }, on: { value: 1 } };
+K3.eye = { me: { value: new T.Vector3(0, 1, 0) }, on: { value: 1 }, top: { value: 6 } };
 const FADE_V = '\n#ifdef KFADE\nvarying vec3 kw;\n#endif\n', DITHER = 'float kd(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}';
-const fade = (m, extra) => { m.onBeforeCompile = s => { s.uniforms.kme = K3.eye.me; s.uniforms.kon = K3.eye.on; extra?.(s);
+const fade = (m, extra) => { m.onBeforeCompile = s => { s.uniforms.kme = K3.eye.me; s.uniforms.kon = K3.eye.on; s.uniforms.ktop = K3.eye.top; extra?.(s);
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kw;').replace('#include <project_vertex>', '#include <project_vertex>\nkw = (modelMatrix * vec4(transformed, 1.)).xyz;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 kw;uniform vec3 kme;uniform float kon;' + DITHER).replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 a = kme.xz - cameraPosition.xz, b = kw.xz - cameraPosition.xz; float l = max(dot(a, a), .01), t = dot(b, a) / l; if (kon > .5 && kw.y > .3 && kw.y < 6. && t > -.1 && t < .88) { float k = smoothstep(.3, .62, length(b - a * t) + max(0., t - .74) * 3.); if (k * 1.02 < kd(gl_FragCoord.xy) + .02) discard; } }'); }; return m; };
-K3.wind = { value: 0 }; K3.rim = { value: new T.Color('#4a3f30') };
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 kw;uniform vec3 kme;uniform float kon,ktop;' + DITHER).replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 a = kme.xz - cameraPosition.xz, b = kw.xz - cameraPosition.xz; float l = max(dot(a, a), .01), t = dot(b, a) / l; if (kon > .5 && kw.y > .3 && kw.y < ktop && t > -.1 && t < .88) { float k = smoothstep(.3, .62, length(b - a * t) + max(0., t - .74) * 3.); if (k * 1.02 < kd(gl_FragCoord.xy) + .02) discard; } }'); }; return m; };
+K3.wind = { value: 0 }; K3.rim = { value: new T.Color('#4a3f30') }; K3.glow = { value: new T.Color(0, 0, 0) }; /* đêm: mặt và áo nhân vật vẫn sáng rõ */
 K3.makeMaterials = () => {
   const soft = ramp([165, 215, 255, 255]), hard = ramp([140, 255, 255]);
   const m = K3.mat = {
@@ -83,6 +83,12 @@ K3.makeMaterials = () => {
     water: new T.ShaderMaterial({ uniforms: { t: K3.wind, k: K3.waterK = { value: new T.Color('#fff') }, sky: K3.waterSky = { value: new T.Color('#d9f4ff') } }, vertexShader: 'attribute vec3 color;varying vec3 c;varying vec3 w;void main(){c=color;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: `varying vec3 c;varying vec3 w;uniform float t;uniform vec3 k,sky;
 void main(){vec2 p=w.xz*1.7;float a=sin(p.x*1.3+t*.9+sin(p.y*1.1+t*.6)*1.4),b=sin(p.y*1.7-t*.7+sin(p.x*.8-t*.5)*1.6),r=a*b;vec3 v=normalize(cameraPosition-w);float f=pow(1.-max(v.y,0.),2.);
 vec3 o=mix(c*k,sky,clamp(f*.75+.08,0.,.85));o+=smoothstep(.62,.72,r)*.28*k;o-=smoothstep(.55,.9,-r)*.07;gl_FragColor=vec4(o,1.);
+#include <colorspace_fragment>
+}` }),
+    /* mặt hồ trong: nhìn thấy cảnh soi ngược bên dưới */
+    pool: new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: K3.wind, k: K3.waterK, sky: K3.waterSky }, vertexShader: 'attribute vec3 color;varying vec3 c;varying vec3 w;void main(){c=color;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: `varying vec3 c;varying vec3 w;uniform float t;uniform vec3 k,sky;
+void main(){vec2 p=w.xz*1.5;float d=length(cameraPosition-w),a=sin(p.x*1.3+t*.8+sin(p.y*1.1+t*.6)*1.4),b=sin(p.y*1.7-t*.7+sin(p.x*.8-t*.5)*1.6),r=a*b;vec3 v=normalize(cameraPosition-w);float f=pow(1.-max(v.y,0.),3.);
+vec3 o=mix(c*k,sky,clamp(f*.6,0.,.7));float n=1.-smoothstep(16.,60.,d);o+=(smoothstep(.66,.76,r)*.3*k-smoothstep(.6,.9,-r)*.05)*n;float g=smoothstep(.6,.8,sin(w.z*.9+sin(w.x*.12+t*.3)*2.+t*.5))*(1.-n)*.10;o+=g;gl_FragColor=vec4(o,mix(.8,.4,f)+smoothstep(.66,.76,r)*.3*n);
 #include <colorspace_fragment>
 }` }),
     pave: new T.MeshToonMaterial({ vertexColors: true, gradientMap: soft, map: paveTexture() }),
@@ -113,16 +119,17 @@ vec3 o=mix(c*k,sky,clamp(f*.75+.08,0.,.85));o+=smoothstep(.62,.72,r)*.28*k;o-=sm
 
 /* ---------- bảng chữ (atlas) cho biển hiệu ---------- */
 class Atlas {
-  constructor(size = 2048) { this.size = size; this.c = canvas(size, size); this.g = this.c.getContext('2d'); this.x = this.y = this.row = 0;
+  constructor(size = 2048) { this.size = size; this.c = canvas(size, size); this.g = this.c.getContext('2d'); this.y = 0; this.rows = [];
     this.tex = new T.CanvasTexture(this.c); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = 8; this.cache = new Map(); }
   add(key, w, h, draw) {
     if (this.cache.has(key)) return this.cache.get(key);
     w = Math.round(w); h = Math.round(h);
-    if (this.x + w > this.size) { this.x = 0; this.y += this.row + 4; this.row = 0; }
-    if (this.y + h > this.size) { console.warn('atlas full', key); return { u0: 0, v0: 0, u1: .01, v1: .01 }; }
-    const g = this.g; g.save(); g.translate(this.x, this.y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); draw(g, w, h); g.restore();
-    const s = this.size, r = { u0: (this.x + 1) / s, u1: (this.x + w - 1) / s, v1: 1 - (this.y + 1) / s, v0: 1 - (this.y + h - 1) / s };
-    this.x += w + 4; this.row = Math.max(this.row, h); this.cache.set(key, r); this.tex.needsUpdate = true; return r;
+    /* xếp vào hàng có chiều cao vừa nhất, không có thì mở hàng mới */ let L = null; for (const q of this.rows) if (q.h >= h && q.h <= h * 1.3 && q.x + w <= this.size && (!L || q.h < L.h)) L = q;
+    if (!L && this.y + h > this.size) { for (const q of this.rows) if (q.h >= h && q.x + w <= this.size && (!L || q.h < L.h)) L = q; if (!L) { console.warn('atlas full', key); return { u0: 0, v0: 0, u1: .01, v1: .01 }; } }
+    if (!L) { this.rows.push(L = { x: 0, y: this.y, h }); this.y += h + 4; }
+    const g = this.g; g.save(); g.translate(L.x, L.y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); draw(g, w, h); g.restore();
+    const s = this.size, r = { u0: (L.x + 1) / s, u1: (L.x + w - 1) / s, v1: 1 - (L.y + 1) / s, v0: 1 - (L.y + h - 1) / s };
+    L.x += w + 4; this.cache.set(key, r); this.tex.needsUpdate = true; return r;
   }
 }
 K3.Atlas = Atlas;
@@ -155,6 +162,9 @@ class Kit {
   layer(n) { return this.L[n] || (this.L[n] = { p: [], n: [], c: [], u: [], i: [] }); }
   /* đặt gốc tọa độ cục bộ; mặt tiền công trình hướng +z */
   at(x, y, z, ry = 0) { this.flush(); this.m.makeRotationY(ry).setPosition(x, y, z); this.ry = ry; return this; }
+  /* đổi chỗ đặt mà không tách mesh: dùng cho nhiều món nhỏ trong cùng một phòng */
+  to(x, y, z, ry = 0, sy = 1) { this.m.makeRotationY(ry).setPosition(x, y, z); if (sy !== 1) this.m.scale(new T.Vector3(1, sy, 1)); this.ry = ry; return this; }
+  line(...p) { let a = null; for (const q of p) { V.set(q[0], q[1], q[2]).applyMatrix4(this.m); const b = [V.x, V.y, V.z]; if (a) this.lines.push(...a, ...b); a = b; } return this; }
   push(geo, color, o = {}, layer = 'solid') {
     const l = this.layer(layer), pos = geo.attributes.position, nor = geo.attributes.normal, base = l.p.length / 3;
     E.set(o.rx || 0, o.ry || 0, o.rz || 0); Q.setFromEuler(E); S.set(o.sx || 1, o.sy || 1, o.sz || 1);
@@ -171,7 +181,8 @@ class Kit {
       else if (layer === 'wall' || (layer === 'solid' && geo === BOX)) { const q = layer === 'wall' ? 2.4 : 5; if (Math.abs(N.y) > .7) l.u.push(V.x / q, V.z / q); else l.u.push((Math.abs(N.x) > .7 ? V.z : V.x) / q, V.y / q); }
       else l.u.push(layer === 'glass' ? .03 : 0, layer === 'glass' ? .03 : 0);
     }
-    if (geo.index) for (const k of geo.index.array) l.i.push(base + k); else for (let k = 0; k < pos.count; k++) l.i.push(base + k);
+    const from = l.i.length; if (geo.index) for (const k of geo.index.array) l.i.push(base + k); else for (let k = 0; k < pos.count; k++) l.i.push(base + k);
+    if (this.m.determinant() < 0) for (let i = from; i < l.i.length; i += 3) { const q = l.i[i]; l.i[i] = l.i[i + 1]; l.i[i + 1] = q; } // bản soi gương dưới nước
   }
   box(x, y, z, w, h, d, c, o = {}) {
     const oo = { ...o, x, y: y + h / 2, z, sx: w, sy: h, sz: d }; this.push(BOX, c, oo, o.layer);
@@ -189,7 +200,7 @@ class Kit {
   quad(layer, x, y, z, w, h, cTop, cBot, o = {}) { this.push(PLN, cTop, { ...o, x, y, z, sx: w, sy: h, c2: cBot || cTop }, layer); return this; }
   floor(x, y, z, w, d, c, layer = 'solid') { this.push(PLN, c, { x, y, z, sx: w, sy: d, rx: -Math.PI / 2, flat: true }, layer); return this; }
   sign(x, y, z, w, h, spec, o = {}) {
-    const px = o.px || 90, sc = Math.min(1, 900 / (w * px)), r = this.atlas.add(JSON.stringify(spec) + w + h, w * px * sc, h * px * sc, spec.draw || K3.drawSign(spec));
+    const px = o.px || 90, fw = o.fw || w, sc = Math.min(1, 900 / (fw * px)), r = this.atlas.add(JSON.stringify(spec) + fw + h, fw * px * sc, h * px * sc, spec.draw || K3.drawSign(spec));
     const l = this.layer('sign'), sides = o.double ? [0, Math.PI] : [0];
     for (const s of sides) {
       const b = l.p.length / 3; M.compose(V.set(x, y, z), Q.setFromEuler(E.set(o.rx || 0, (o.ry || 0) + s, 0, 'YXZ')), S.set(1, 1, 1)).premultiply(this.m); E.order = 'XYZ';
@@ -219,7 +230,7 @@ class Kit {
   flush() {
     for (const [name, l] of Object.entries(this.L)) {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(l.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(l.n, 3)); g.setAttribute('color', new T.Float32BufferAttribute(l.c, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(l.u, 2)); g.setIndex(l.i);
-      const m = new T.Mesh(g, K3.mat[name]); m.castShadow = name === 'solid' || name === 'leaf' || name === 'wall'; m.receiveShadow = ['solid', 'wall', 'pave', 'road', 'grass', 'decal'].includes(name); if (name === 'decal') m.renderOrder = 1; m.matrixAutoUpdate = false; if (name === 'night') { m.renderOrder = 2; m.userData.night = true; } if (name === 'clear' || name === 'glow' || name === 'halo') m.renderOrder = 3; this.out.add(m);
+      const m = new T.Mesh(g, K3.mat[name]); m.castShadow = name === 'solid' || name === 'leaf' || name === 'wall'; m.receiveShadow = ['solid', 'wall', 'pave', 'road', 'grass', 'decal'].includes(name); if (name === 'decal') m.renderOrder = 1; m.matrixAutoUpdate = false; if (name === 'night') { m.renderOrder = 2; m.userData.night = true; } if (name === 'clear' || name === 'glow' || name === 'halo') m.renderOrder = 3; if (name === 'pool') m.renderOrder = 1; this.out.add(m);
     }
     this.L = {};
     for (const [arr, mat] of [[this.lines, K3.mat.line], [this.wires, K3.mat.wire]]) if (arr.length) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(arr, 3)); const s = new T.LineSegments(g, mat); s.matrixAutoUpdate = false; s.userData.line = true; this.out.add(s); }

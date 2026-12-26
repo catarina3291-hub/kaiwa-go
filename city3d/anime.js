@@ -21,30 +21,37 @@ function parse(b) {
   return { h, near, far };
 }
 const model = (id, o) => { if (!models.has(id)) { const j = line(() => twice(async () => { const r = await fetch('city3d/cast/' + id + '.json'); if (!r.ok) throw Error(id); return parse(await r.json()); }), o); j.catch(() => models.delete(id)); models.set(id, j); } return models.get(id); };
+const uses = new Map(), hold = k => uses.set(k, (uses.get(k) || 0) + 1), drop = (k, f) => { const n = (uses.get(k) || 1) - 1; uses.set(k, n); if (!n) f(); };
 const texture = (id, o) => { if (!texs.has(id)) { const j = line(() => twice(() => new Promise((ok, no) => { const im = new Image(); im.onload = () => { const t = new T.CanvasTexture(im); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; ok(t); }; im.onerror = no; im.src = 'city3d/cast/' + id + '.webp'; })), o); j.catch(() => texs.delete(id)); texs.set(id, j); } return texs.get(id); };
 
 /* ---- chất liệu: tô bóng hai tông mềm, viền mảnh cùng màu, xương + tóc + váy tính trên GPU ---- */
 let toon = null; const ramp = () => { if (toon) return toon; const d = new Uint8Array(32); for (let i = 0; i < 32; i++) d[i] = 176 + 79 * smooth(clamp((i / 31 - .36) / .2, 0, 1)); toon = new T.DataTexture(d, 32, 1, T.RedFormat); toon.minFilter = toon.magFilter = T.LinearFilter; toon.needsUpdate = true; return toon; };
-const HEAD = `uniform mat4 rig[${NB}];uniform vec4 kh;uniform vec4 ks;uniform float kt;attribute vec4 kp;attribute vec4 bi;attribute vec4 bw;
+const HEAD = `uniform mat4 rig[${NB}];uniform vec4 kh;uniform vec4 ks;uniform float kt;uniform vec4 kg;attribute vec4 kp;attribute vec4 bi;attribute vec4 bw;
 #ifdef KFACE
 uniform float mw[5];uniform float ms;uniform vec2 gz;attribute vec3 m0;attribute vec3 m1;attribute vec3 m2;attribute vec3 m3;attribute vec3 m4;
 #endif
 mat4 kskin(){return rig[int(bi.x+.5)]*bw.x+rig[int(bi.y+.5)]*bw.y+rig[int(bi.z+.5)]*bw.z+rig[int(bi.w+.5)]*bw.w;}
+#ifndef KFACE
+float kseat(){return kg.x*step(.004,kp.w)*(1.-step(abs(bi.x-5.),.1))*(1.-step(abs(bi.y-5.),.1)*step(.01,bw.y));}
+vec3 klap(vec3 p,mat4 R){float d=max(0.,kg.y-p.y),r=length(vec2(p.x,p.z-kg.z))+1e-4,c=(p.z-kg.z)/r,s=p.x/r,f=smoothstep(-.45,.25,c),a=min(d,kg.w),o=max(0.,d-kg.w);
+vec3 b=vec3(s*mix(.15,.165+.03*smoothstep(0.,.2,d),f),kg.y+mix(-.075,.012+.062*max(c,0.)-.085*pow(1.-max(c,0.),2.),f)-o*f,kg.z+mix(-min(d,.12)*max(-c,0.),a+max(c,0.)*.05*step(.0001,o)+.02,f));
+return (R*vec4(mix(p,b,smoothstep(.0,.10,d)),1.)).xyz;}
+#endif
 vec3 kpos(mat4 S){vec3 p=kp.xyz*2.2;
 #ifdef KFACE
 p+=(m0*mw[0]+m1*mw[1]+m2*mw[2]+m3*mw[3]+m4*mw[4])*ms;p.xy+=gz*kp.w;return (S*vec4(p,1.)).xyz;
 #else
-vec3 q=(S*vec4(p,1.)).xyz;float s=kp.w,hr=(abs(bi.x-5.)<.1||(abs(bi.y-5.)<.1&&bw.y>.01))?1.:0.;
+vec3 q=(S*vec4(p,1.)).xyz;if(kseat()>.5)return klap(p,rig[0]);float s=kp.w,hr=(abs(bi.x-5.)<.1||(abs(bi.y-5.)<.1&&bw.y>.01))?1.:0.;
 float a=p.x*21.+p.z*17.;vec4 u=mix(ks,kh,hr);float k=s*sqrt(s);
 q+=vec3(u.x,u.y,u.z)*k+vec3(sin(kt*1.7+a+p.y*5.),0.,cos(kt*1.35+a*.7+p.y*4.))*k*u.w;return q;
 #endif
 }
 `;
 function mats(tex, U, face, sh) {
-  const vert = (s, outline) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + (face ? '#define KFACE\n' : '') + HEAD).replace('#include <beginnormal_vertex>', 'mat4 kS=kskin();vec3 objectNormal=mat3(kS)*normal;').replace('#include <begin_vertex>', (outline ? 'mat4 kS=kskin();' : '') + 'vec3 transformed=kpos(kS);'); if (outline) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition=modelViewMatrix*vec4(transformed,1.);mvPosition.xyz+=normalize(normalMatrix*mat3(kS)*normal)*clamp(-mvPosition.z*.0012,.0015,.008);mvPosition.z-=.0016;gl_Position=projectionMatrix*mvPosition;'); };
+  const vert = (s, outline) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + (face ? '#define KFACE\n' : '') + HEAD).replace('#include <beginnormal_vertex>', 'mat4 kS=kskin();vec3 objectNormal=mat3(kS)*normal;' + (face ? '' : 'if(kseat()>.5){float kf=smoothstep(-.02,.1,kp.z*2.2-kg.z);objectNormal=normalize(vec3(objectNormal.x,max(.2,objectNormal.z)*kf+.1,objectNormal.z*.35));}')).replace('#include <begin_vertex>', (outline ? 'mat4 kS=kskin();' : '') + 'vec3 transformed=kpos(kS);'); if (outline) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition=modelViewMatrix*vec4(transformed,1.);mvPosition.xyz+=normalize(normalMatrix*mat3(kS)*normal)*clamp(-mvPosition.z*.0012,.0015,.008);mvPosition.z-=.0016;gl_Position=projectionMatrix*mvPosition;'); };
   const m = new T.MeshToonMaterial({ map: tex, gradientMap: ramp(), alphaTest: .42, side: T.DoubleSide }); m.alphaToCoverage = true; m.shadowSide = T.DoubleSide;
   m.customProgramCacheKey = () => 'anime' + (face ? 'F' : 'B');
-  m.onBeforeCompile = s => { vert(s); s.uniforms.rim = K3.rim; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rim;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + (face ? '' : '')).replace('#include <opaque_fragment>', (face ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*(dot(outgoingLight,vec3(.33))/max(dot(diffuseColor.rgb,vec3(.33)),.02)),.35);\n' : 'outgoingLight+=rim*diffuseColor.rgb*smoothstep(.6,.86,1.-abs(dot(normalize(normal),normalize(vViewPosition))));\n') + '#include <opaque_fragment>'); };
+  m.onBeforeCompile = s => { vert(s); s.uniforms.rim = K3.rim; s.uniforms.glow = K3.glow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rim;uniform vec3 glow;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + (face ? '' : '')).replace('#include <opaque_fragment>', (face ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*(dot(outgoingLight,vec3(.33))/max(dot(diffuseColor.rgb,vec3(.33)),.02)),.35);\n' : 'outgoingLight+=rim*diffuseColor.rgb*smoothstep(.6,.86,1.-abs(dot(normalize(normal),normalize(vViewPosition))));\n') + 'outgoingLight=max(outgoingLight,mix(outgoingLight,diffuseColor.rgb*glow,.72)*step(.01,glow.r));\n#include <opaque_fragment>'); };
   if (face) return [m]; const l = new T.MeshBasicMaterial({ map: tex, color: '#8f7086', side: T.BackSide, alphaTest: .42 }); l.customProgramCacheKey = () => 'animeL'; l.onBeforeCompile = s => vert(s, true); return [m, l];
 }
 const blobG = new T.PlaneGeometry(.95, .95); let blobM = null; const blobMat = () => { if (blobM) return blobM; const c = K3.canvas(64, 64), g = c.getContext('2d'), q = g.createRadialGradient(32, 32, 2, 32, 32, 31); q.addColorStop(0, 'rgba(38,26,92,.5)'); q.addColorStop(.5, 'rgba(38,26,92,.28)'); q.addColorStop(1, 'rgba(38,26,92,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); return blobM = new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }); };
@@ -57,16 +64,17 @@ K3.person = o => {
   if (!o.model) return old(o);
   const root = new T.Group(), J = {}, rig = new Float32Array(NB * 16), lod = o.lod && o.lod < .8, sd = Math.random() * 20;
   NAMES.forEach((k, i) => { const j = new T.Object3D(); if (k !== 'hips') j.rotation.order = 'XYZ'; J[k] = j; j.userData.m = new T.Matrix4(); });
-  const U = { rig: { value: rig }, kh: { value: V4() }, ks: { value: V4() }, kt: { value: sd }, mw: { value: [0, 0, 0, 0, 0] }, ms: { value: 0 }, gz: { value: new T.Vector2() } };
+  const U = { rig: { value: rig }, kh: { value: V4() }, ks: { value: V4() }, kt: { value: sd }, mw: { value: [0, 0, 0, 0, 0] }, kg: { value: V4() }, ms: { value: 0 }, gz: { value: new T.Vector2() } };
   const blob = new T.Mesh(blobG, blobMat()); blob.rotation.x = -H; blob.position.y = .012; blob.matrixAutoUpdate = false; blob.renderOrder = 1; root.add(blob);
   let rest = null, parts = null, geos = null, fall = null, dead = false, hipY = .95, leg = .4, shin = .4, S = 1, showLine = true, M = [];
   const kids = [];
   const a = { root, J, o, speed: 0, phase: sd, talking: false, mood: 'open', gesture: null, gt: 0, look: 0, lookT: 0, lookP: 0, idle: o.idle || 'stand', id: sd, ready: false, headY: 1.42,
     outline(v) { showLine = v; if (fall) fall.outline(v); else if (parts) { parts[1].visible = v; const g = v && !lod ? geos.near : geos.far; if (parts[0].geometry !== g.body) { parts[0].geometry = parts[1].geometry = g.body; parts[2].geometry = g.face; } } }, shadow() {}, get tex() { return null; },
-    do(g, long) { a.gesture = g; a.gt = 0; a.long = long; if (fall) fall.do(g, long); }, dispose() { dead = true; if (fall) fall.dispose(); M.forEach(m => m.dispose()); } };
+    do(g, long) { a.gesture = g; a.gt = 0; a.long = long; if (fall) fall.do(g, long); }, dispose() { if (dead) return; dead = true; if (fall) fall.dispose(); M.forEach(m => m.dispose()); if (!a._l) return; const t = o.skinTex || o.model;
+      drop('m' + o.model, () => { const j = models.get(o.model); models.delete(o.model); j?.then(d => { for (const q of [d.near, d.far]) { q.body.dispose(); q.face.dispose(); } }, () => {}); }); drop('t' + t, () => { const j = texs.get(t); texs.delete(t); j?.then(x => x.dispose(), () => {}); }); } };
   const far = () => { const c = a.near ? a.near() : 50; return c + (lod ? 40 : 0); };
-  a.load = () => { if (a._l) return a._l; return a._l = Promise.all([model(o.model, far), texture(o.skinTex || o.model, far)]).then(([md, tx]) => {
-    if (dead) return; geos = md; const g = lod ? md.far : md.near; rest = md.h.rest; hipY = rest[0][1]; leg = rest[14][1] - rest[15][1]; shin = rest[15][1] - rest[16][1]; U.ms.value = md.h.ms; const tall = md.h.top; S = (o.tall || (o.male ? 1.7 : 1.58)) / tall; a.headY = (rest[5][1] + .07) * S; root.scale.setScalar(S);
+  a.load = () => { if (a._l) return a._l; hold('m' + o.model); hold('t' + (o.skinTex || o.model)); return a._l = Promise.all([model(o.model, far), texture(o.skinTex || o.model, far)]).then(([md, tx]) => {
+    if (dead) return; geos = md; const g = lod ? md.far : md.near; rest = md.h.rest; hipY = rest[0][1]; leg = rest[14][1] - rest[15][1]; shin = rest[15][1] - rest[16][1]; U.ms.value = md.h.ms; const tall = md.h.top; S = (o.tall || (o.male ? 1.7 : 1.58)) / tall; a.headY = (rest[5][1] + .07 - (a.idle === 'sit' ? hipY - (o.seat || .46) / S - .07 : 0)) * S; root.scale.setScalar(S);
     const [mb, ml] = mats(tx, U, false), [mf] = mats(tx, U, true); M = [mb, ml, mf]; parts = [new T.Mesh(g.body, mb), new T.Mesh(g.body, ml), new T.Mesh(g.face, mf)]; for (const p of parts) { p.matrixAutoUpdate = false; p.frustumCulled = false; root.add(p); } a.ready = true; a.outline(showLine); a.update(.016, sd); a.sunShade(...sun);
   }).catch(e => { if (dead) return; console.warn('Dùng nhân vật dự phòng:', o.model, e?.message || e); fall = old(o.fallback || o); root.add(fall.root); fall.outline(showLine); a.fall = fall; }); };
   /* ---- xương ---- */
@@ -83,11 +91,11 @@ K3.person = o => {
     dt = Math.min(dt, .1); U.kt.value = t + sd; const k = 1 - Math.exp(-dt * 9), kf = 1 - Math.exp(-dt * 16), v = a.speed / S, w = go('w', clamp(v / 1.1, 0, 1), k), run = go('run', v > 2.5 ? 1 : 0, k), still = 1 - w;
     a.phase += dt * (4.9 + v * 1.55 + run * 1.6); const p = a.phase, s = Math.sin(p), c = Math.cos(p), br = Math.sin(t * 1.75 + sd), br2 = Math.sin(t * 1.75 + sd - .7);
     /* dồn trọng tâm từ chân này sang chân kia, rất chậm */
-    const hip = a.idle === 'hip', cross = a.idle === 'cross', polite = a.idle === 'polite'; shift = noise(t * .55, sd) * (polite ? .5 : 1); const wx = still * ((hip ? .022 : 0) + shift * .017), hz = still * ((hip ? -.05 : 0) - shift * .035);
+    const sit = a.idle === 'sit', hip = a.idle === 'hip', cross = a.idle === 'cross', polite = a.idle === 'polite' || sit; shift = noise(t * .55, sd) * (polite ? .5 : 1); const wx = still * ((hip ? .022 : 0) + shift * .017), hz = still * ((hip ? -.05 : 0) - shift * .035);
     let G = a.gesture, q = a.gt, e = 0; const env = (inn, len, out) => smooth(clamp(q / inn, 0, 1)) * smooth(clamp((len - q) / out, 0, 1));
     /* cánh tay: [đưa trước, dang ra, xoay], khuỷu: [gập, gập vào trong], cổ tay */
     const kneeBend = still * .035 + run * .1; let aL = [.04 * still, .2 + br2 * .012, 0], aR = [.04 * still, .2 + br2 * .012, 0], fL = [.26, .0], fR = [.3, .0], hL = 0, hR = 0, shU = 0, lean = 0, bend = 0, hx = 0, hr = 0, hy = 0, jump = 0, twist = 0;
-    if (polite) { aL = [-.2, .2, 1.2]; aR = [-.24, .2, 1.2]; fL = [.92, 0]; fR = [.98, 0]; hL = -.6; hR = -.5; } else if (cross) { aL = [-.42, .2, 1.32]; aR = [-.52, .2, 1.28]; fL = [1.72, 0]; fR = [1.62, 0]; } else if (hip) { aR = [.34, .72, 1.5]; fR = [1.62, 0]; hR = -.5; }
+    if (sit) { aL = [-.5, .14, .42]; aR = [-.54, .14, .42]; fL = [.62, 0]; fR = [.66, 0]; hL = -.25; hR = -.25; } else if (polite) { aL = [-.2, .2, 1.2]; aR = [-.24, .2, 1.2]; fL = [.92, 0]; fR = [.98, 0]; hL = -.6; hR = -.5; } else if (cross) { aL = [-.42, .2, 1.32]; aR = [-.52, .2, 1.28]; fL = [1.72, 0]; fR = [1.62, 0]; } else if (hip) { aR = [.34, .72, 1.5]; fR = [1.62, 0]; hR = -.5; }
     aL = aL.map((x, i) => x * still + [s * (.42 + run * .32), .16 + run * .12, 0][i] * w); aR = aR.map((x, i) => x * still + [-s * (.42 + run * .32), .16 + run * .12, 0][i] * w); const sw = Math.sin(p - .55); fL = [fL[0] * still + (.24 + run * 1.1 - sw * .15) * w, fL[1] * still]; fR = [fR[0] * still + (.24 + run * 1.1 + sw * .15) * w, fR[1] * still];
     const mix = (A, B, e) => A.map((x, i) => x + (B[i] - x) * e);
     if (G === 'wave') { e = env(.35, 2.2, .45); aR = mix(aR, [-.3, .75 + Math.sin(q * 9.5) * .05, -.55], e); fR = mix(fR, [2.15, Math.sin(q * 9.5) * .3], e); hR = Math.sin(q * 9.5 - .7) * .3 * e; shU = .14 * e; hr = .13 * e; hy = -.06 * e; twist = -.08 * e; if (q > 2.2) a.gesture = null; }
@@ -112,6 +120,9 @@ K3.person = o => {
     /* chân: bước có nhấc gối, đặt gót */
     const amp = .4 + run * .34, st = drop > 0 ? Math.acos(clamp(1 - Math.max(0, drop - bounce * .5) / (leg + shin), .8, 1)) : 0;
     for (const [n, sg, ph] of [['L', 1, 0], ['R', -1, Math.PI]]) { const sn = Math.sin(p + ph), cs = Math.cos(p + ph), kn = Math.max(0, cs) ** 1.4; J['leg' + n].rotation.set(-J.hips.rotation.x * .9 - sn * amp * w - kn * w * (.18 + run * .35) - st - kneeBend * .4, 0, still * (-hz - wx / (leg + shin) * .9 + sg * .02) - w * J.hips.rotation.z); J['shin' + n].rotation.x = kn * w * (.95 + run * .75) + st * 2 + kneeBend * .8; J['foot' + n].rotation.set(clamp(w * (sn * .1 + Math.max(0, -sn) * .22) - kn * w * .12 - st - kneeBend * .4, -.5, .6), 0, still * hz * .6); }
+    /* ngồi ghế: hạ hông, đùi đưa ngang, cẳng chân buông thẳng */
+    U.kg.value.set(sit && !o.male ? 1 : 0, hipY, rest[0][2], leg - .03);
+    if (sit) { const y = (o.seat || .46) / S + .07; J.hips.position.y = y + br * .002; J.hips.rotation.x = bend * .3 - .04; for (const [n, sg] of [['L', 1], ['R', -1]]) { J['leg' + n].rotation.set(-1.5 - J.hips.rotation.x, 0, sg * .07); J['shin' + n].rotation.x = 1.5; J['foot' + n].rotation.set(0, 0, 0); } }
     /* tay */
     for (const [n, sg, A, F, h] of [['L', 1, aL, fL, hL], ['R', -1, aR, fR, hR]]) { const X = go('x' + n, A[0] - J.hips.rotation.x * .5, k), Z = go('z' + n, A[1], k), Y = go('y' + n, A[2], k), fx = go('f' + n, F[0], k), fz = go('g' + n, F[1], k), up = clamp((Z - 1.1) / 1.5, 0, 1); J['sh' + n].rotation.set(0, 0, sg * (go('su', shU, k) * .6 + up * .28 + br2 * .012 - .05)); J['arm' + n].rotation.set(X, 0, sg * (-H + Z)); J['fore' + n].rotation.set(Y, -sg * fx, -sg * fz); J['hand' + n].rotation.set(-Y * .35, -sg * .1, sg * (go('h' + n, h, kf) + .05)); }
     /* tóc và váy có quán tính */

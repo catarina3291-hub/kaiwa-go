@@ -200,4 +200,6 @@ K3.vehicle = (type, c) => {
 /* tấm kính nghiêng, uv 0..1 */
 const FPL = (w, h, tilt, ry) => { const g = new T.PlaneGeometry(1, 1); g.scale(w, h, 1); if (ry) g.rotateY(ry); g.rotateX(tilt); return g; };
 K3.train = () => { const k = new K3.Kit(K3.atlas2 || (K3.atlas2 = new K3.Atlas(64))); k.at(0, 0, 0); for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 11.4; k.box(x, .3, 0, 11, 2.9, 2.9, '#f3f6f8'); k.box(x, 1.05, 0, 11.03, .32, 2.94, '#35b06f', { edge: false }); k.box(x, 3.2, 0, 10.6, .25, 2.5, '#c5ccd3'); for (const s of [-1, 1]) for (let j = 0; j < 7; j++) { if (j % 2) k.box(x - 4.5 + j * 1.5, .4, s * 1.46, .95, 2.4, .04, '#dfe5ea', { edge: false }); k.quad('glass', x - 4.5 + j * 1.5, 2.15, s * 1.5, j % 2 ? .6 : 1.15, 1, '#cdeeff', '#5b91b5', { ry: s > 0 ? 0 : Math.PI }); k.quad('night', x - 4.5 + j * 1.5, 2.15, s * 1.51, j % 2 ? .6 : 1.15, 1, '#fff0c0', null, { ry: s > 0 ? 0 : Math.PI, flat: true }); } } for (const s of [-1, 1]) k.quad('glass', s * 34.02, 2.2, 0, 2.3, 1.2, '#4a5568', '#2c3446', { ry: s * H }); return k.flush(); };
+/* đồ dùng chung cho các nơi khác (places*.js) */
+K3.P = { win, ac, pot, vending, bike, pole, lamp, sakura, tree, bush, shop, shelves, aboard, flag, house, wall, rail, GOODS, PETAL, DISC };
 })();
