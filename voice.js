@@ -49,15 +49,16 @@ async function wave(s, rate, start, me) {
 /* tiếng im lặng rất ngắn, phát ngay trong lúc chạm để iPhone cho phép phát câu tải về sau đó */
 const hush = () => { const n = 400, h = [82,73,70,70,n+36&255,n+36>>8,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,64,31,0,0,64,31,0,0,1,0,8,0,100,97,116,97,n&255,n>>8,0,0]; return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...h, ...Array(n).fill(128))); };
 const player = new Audio(); player.preload = 'auto'; player.setAttribute('playsinline', ''); let end = null;
-const find = (t, k) => { const a = k && k !== t ? clip(k) : undefined; return a !== undefined ? a : clip(t); };
+/* từ đồng âm khác trọng âm có tiếng riêng, khóa "chữ|kana"; cụm người Nhật hay nói có khóa "p#…" */
+const find = (t, k) => (k ? clip(t + '|' + k) : undefined) ?? clip(t) ?? (k && k !== t ? clip(k) : undefined) ?? clip('p#' + t);
 const clip = t => { const C = window.KAIWA_CLIPS; return C && Object.hasOwn(C, t) ? C[t] : undefined; }, tell = (on, me) => window.dispatchEvent(new CustomEvent('kaiwa-say', { detail: { on, me } }));
 /* gọi cancel() khi không có gì đang đọc làm Chrome nuốt mất câu tiếp theo */
 /* iPhone chỉ cho giọng máy tự nói sau khi nó đã nói ít nhất một lần ngay trong cú chạm. Đọc thử một âm không tiếng; chưa thấy máy báo "đã đọc" thì lần chạm sau thử lại */
 let warmU = null; const wakeVoice = () => { if (!syn || V._u || syn.speaking || syn.pending || !window.SpeechSynthesisUtterance) return; const u = warmU = new SpeechSynthesisUtterance('あ'); u.volume = 0; u.rate = 2; u.lang = 'ja-JP'; u.onstart = () => { V._u = 1; }; u.onend = u.onerror = () => { if (warmU === u) warmU = null; }; try { syn.speak(u); } catch { warmU = null; } setTimeout(() => { if (warmU === u) { warmU = null; } }, 1500); };
 const quiet = () => { try { if (syn && !warmU && (syn.speaking || syn.pending)) { syn.cancel(); V.cut = performance.now(); } } catch {} };
 let blob = ''; const play = (s, rate, start, me) => new Promise(res => { const old = blob, src = blob = URL.createObjectURL(new Blob([s.bytes], { type: s.type })); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500); let over = false; const fin = ok => { if (over) return; over = true; clearInterval(w); for (const [e, f] of H) player.removeEventListener(e, f); res(ok); }, H = [['playing', start], ['ended', () => fin(true)], ['error', () => { if (player.error) fin(false); }]], w = setInterval(() => { if (me !== job) fin(false); else if (player.paused && performance.now() - t0 > 6000) fin(false); }, 150), t0 = performance.now(); player.src = src; player.preservesPitch = player.webkitPreservesPitch = true; player.playbackRate = Math.min(1.5, Math.max(.6, rate)); for (const [e, f] of H) player.addEventListener(e, f); player.play().catch(() => fin(false)); });
-/* giọng ghi sẵn có thêm: a (nữ trẻ), o (bà), c (trẻ con), y (nam trẻ), d (nam lớn tuổi); giọng máy chỉ có nam và nữ */
-const sex = g => 'myd'.includes(g) ? 'm' : 'f';
+/* mỗi nhân vật có giọng ghi riêng (khóa "tên nhân vật#câu"); giọng máy dự phòng chỉ có nam và nữ */
+const MEN = new Set('m ren haruto tsubaki daichi kimura sora sei kenta tetsu riku kai takahashi shota papa yota gen hiroshi ito'.split(' ')), sex = g => MEN.has(g) ? 'm' : 'f';
 function device(text, gender, rate, start, me) {
   if (!syn) return false; if (!voices.length) load(); const v = pick(gender); /* iPhone có giọng Nhật nhưng đôi khi trả danh sách rỗng: vẫn thử đọc */ if (!v && syn.getVoices().length) return false; const lag = V.cut && performance.now() - V.cut < 120 ? 90 : 0;
   return new Promise(res => { let on = false, over = false, guard, wake; const fin = ok => { if (over) return; over = true; clearTimeout(guard); clearTimeout(wake); clearInterval(w); res(ok); }, w = setInterval(() => { if (me !== job) fin(false); }, 150); const go = () => { if (me !== job) return fin(false); const u = new SpeechSynthesisUtterance(text); if (v) u.voice = v; u.lang = 'ja-JP'; u.rate = rate; u.pitch = v && gender === 'm' && !MAL.test(v.name) ? .72 : v && gender === 'f' && MAL.test(v.name) ? 1.3 : 1; u.onstart = () => { on = true; V._u = 1; start(); }; u.onend = () => fin(on); u.onerror = () => fin(false); V._k = u; try { syn.resume(); syn.speak(u); } catch { fin(false); } wake = setTimeout(() => { if (!on) { try { syn.cancel(); } catch {} fin(false); } }, 2600); guard = setTimeout(() => fin(on), 5000 + text.length * 420 / rate); }; lag ? setTimeout(go, lag) : go(); });
@@ -74,11 +75,13 @@ const V = window.KaiwaVoice = {
   /* tải trước gói có câu này để bấm là nghe ngay */
   warm(text, kana) { const n = find(clean(tidy(text)), kana && clean(tidy(kana))); if (n !== undefined) pack(Math.floor(n / 100)).catch(() => {}); },
   tidy,
+  /* số thứ tự câu đã ghi, để tra cao độ */
+  clip: (t, who, k) => (who ? clip(who + '#' + t) : undefined) ?? find(t, k),
   /* giọng của chính người học, theo nhân vật nam hay nữ đang chọn */
   get mine() { try { return JSON.parse(localStorage.getItem('kaiwa-avatar')) === 'm' ? 'm' : 'f'; } catch { return localStorage.getItem('kaiwa-avatar') === 'm' ? 'm' : 'f'; } },
   own(text, o = {}) { V.unlock(); return V.speak(tidy(text) || text, { ...o, me: true, gender: V.mine }); },
   /* nút loa đặt cạnh từ hoặc câu; bấm lần hai đọc chậm */
-  button(text, kana, label = 'Nghe', mine = false) { const b = document.createElement('button'); b.type = 'button'; b.className = 'hear'; b.textContent = '🔊'; b.title = label + ' (bấm lần nữa để nghe chậm)'; b.setAttribute('aria-label', label + ': ' + tidy(text)); let slow = false; b.onclick = e => { e.stopPropagation(); V.unlock(); const r = slow ? .7 : 1; slow = !slow; V.read(text, kana, { rate: r, ...(mine ? { me: true, gender: V.mine } : {}), onstart: () => b.classList.add('on'), onend: () => b.classList.remove('on') }); }; return b; },
+  button(text, kana, label = 'Nghe', mine = false, who = '') { const b = document.createElement('button'); b.type = 'button'; b.className = 'hear'; b.textContent = '🔊'; b.title = label + ' (bấm lần nữa để nghe chậm)'; b.setAttribute('aria-label', label + ': ' + tidy(text)); let slow = false; b.onclick = e => { e.stopPropagation(); V.unlock(); const r = slow ? .7 : 1; slow = !slow; V.read(text, kana, { rate: r, ...(mine ? { me: true, gender: V.mine } : who ? { gender: who } : {}), onstart: () => b.classList.add('on'), onend: () => b.classList.remove('on') }); }; return b; },
   read(text, kana, o = {}) { const t = tidy(text); return V.speak(t || text, { ...o, kana: kana && tidy(kana) }); },
   stop() { job++; try { player.pause(); } catch {} try { src?.stop(); } catch {} quiet(); try { tts?.stop(); } catch {} end?.(); },
   async speak(text, { gender = 'f', rate = 1, kana = '', me: mine = false, file: url = '', onstart, onend } = {}) {
