@@ -137,3 +137,10 @@ window.KAIWA_THING_THEMES.push(
   ['zaseki ekiben wagon nimotsu', '電車 駅 切符 乗る 降りる 荷物 窓 席 乗り換える 出発 特急 指定 到着 往復 乗客 遅れる 車内 発車 線路 終点 運賃 停車 経由 混雑 乗車 運行 ダイヤ'],
   ['hokenshou beddo taijuukei kusuri shiryoku', '病院 薬 医者 頭 熱 痛い 風邪 お腹 治る 入院 怪我 喉 血 保険 注射 診察 検査 症状 手術 健康 看護師 患者 治療 体温 診断 予防 感染 発熱 副作用 処方 慢性 回復 免疫 所見']
 );
+/* nghĩa cho từ trong câu ví dụ mà kho chưa có, hoặc kho có nghĩa khác */
+Object.assign(window.KAIWA_GLOSS, {
+  'ゴミ': ['ゴミ', 'ゴミ', 'Rác'], 'テラス': ['テラス', 'テラス', 'Sân hiên, chỗ ngồi ngoài trời'], 'ラーメン': ['ラーメン', 'ラーメン', 'Mì ramen'], 'トマト': ['トマト', 'トマト', 'Cà chua'], 'ヤシ': ['ヤシ', 'ヤシ', 'Cây cọ, cây dừa'], 'アイス': ['アイス', 'アイス', 'Kem'],
+  '何百年': ['何百年', 'なんびゃくねん', 'Mấy trăm năm'], '金色': ['金色', 'きんいろ', 'Màu vàng ánh kim'], '団子': ['団子', 'だんご', 'Bánh dango'], '三本': ['三本', 'さんぼん', 'Ba xiên, ba cái (vật dài)'], '八個': ['八個', 'はっこ', 'Tám cái, tám viên'], '事|ごと': ['願い事', 'ねがいごと', 'Điều ước'],
+  '合掌造': ['合掌造り', 'がっしょうづくり', 'Kiểu nhà mái tranh dốc như hai bàn tay chắp'], '高橋': ['高橋', 'たかはし', 'Takahashi (họ người)'], '一番上': ['一番上', 'いちばんうえ', 'Trên cùng, cao nhất'], '一番下': ['一番下', 'いちばんした', 'Dưới cùng'], '一口': ['一口', 'ひとくち', 'Một miếng, một ngụm'],
+  '機|き': ['機', 'き', 'Máy (đứng sau tên loại máy)'], '十時': ['十時', 'じゅうじ', 'Mười giờ'], '面|めん': ['お面', 'おめん', 'Mặt nạ'], '掛|か': ['掛ける', 'かける', 'Treo'], '生|い': ['生ける', 'いける', 'Cắm (hoa)'], '畳|たたみ': ['畳', 'たたみ', 'Chiếu tatami'], '人|ひと': ['人', 'ひと', 'Người']
+});
